@@ -1037,6 +1037,17 @@
             return '#';
         }
 
+        // Helper aman untuk merender ikon Lucide tanpa risiko crash jika CDN lambat/terblokir di hosting
+        function safeCreateIcons() {
+            try {
+                if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                    window.lucide.createIcons();
+                }
+            } catch (e) {
+                console.warn('Lucide icon warning:', e);
+            }
+        }
+
         // Handler klik link agar aman saat masih '#'
         function handleLinkClick(event, url, label) {
             if (!url || url === '#') {
@@ -1063,7 +1074,7 @@
                     </button>
                 `;
             }).join('');
-            lucide.createIcons();
+            safeCreateIcons();
         }
 
         // Render Category Header + Folder Utama Bidang
@@ -1100,7 +1111,7 @@
             `;
 
             documentsGrid.innerHTML = cat.documents.map(doc => createDocCard(doc, cat)).join('');
-            lucide.createIcons();
+            safeCreateIcons();
         }
 
         // Create Clickable Document Panel dengan Aksen Warna Dinamis & Responsif
@@ -1125,4 +1136,274 @@
                             </span>
                             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${palette.cardPill} text-xs font-semibold">
                                 <span>Buka Dokumen</span>
-                                <i data-lucide="external-link" class="w-3.5 h-3.5">
+                                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                            </span>
+                        </div>
+                        
+                        <h3 class="font-display font-bold text-base sm:text-lg text-slate-900 ${palette.cardTitleHover} transition-colors leading-snug">
+                            ${doc.title}
+                        </h3>
+                        
+                        <p class="text-slate-500 text-xs sm:text-sm mt-2 leading-relaxed">
+                            ${doc.summary}
+                        </p>
+                    </a>
+
+                    <!-- Footer Kartu: Akses Indikator Cepat untuk Asesor / Pengawas -->
+                    <div class="px-4 pb-3.5 sm:px-6 sm:pb-4 pt-0 flex items-center justify-between text-xs border-t border-slate-100/80 mt-1">
+                        <button type="button" 
+                                onclick="openDocModalByCode('${escapeHtml(doc.code)}', '${escapeHtml(cat.id)}')" 
+                                class="text-slate-500 hover:text-indigo-600 font-medium inline-flex items-center gap-1.5 py-1 cursor-pointer transition">
+                            <i data-lucide="list-checks" class="w-3.5 h-3.5 text-indigo-500"></i>
+                            <span>${doc.checklist.length} Indikator Berkas</span>
+                        </button>
+                        <a href="${escapeHtml(targetUrl)}" 
+                           target="_blank" 
+                           rel="noopener noreferrer" 
+                           onclick="handleLinkClick(event, '${escapeHtml(targetUrl)}', '${escapeHtml(doc.title)}')"
+                           class="text-indigo-600 font-semibold inline-flex items-center gap-1 hover:underline">
+                            <span>Buka Drive</span>
+                            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                        </a>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Render Search Results
+        function renderSearchResults() {
+            const q = searchQuery.toLowerCase().trim();
+            const matches = [];
+
+            pkksData.forEach(cat => {
+                cat.documents.forEach(doc => {
+                    if (
+                        doc.title.toLowerCase().includes(q) ||
+                        doc.summary.toLowerCase().includes(q) ||
+                        doc.code.toLowerCase().includes(q) ||
+                        cat.label.toLowerCase().includes(q) ||
+                        doc.checklist.some(c => c.toLowerCase().includes(q))
+                    ) {
+                        matches.push({ doc, cat });
+                    }
+                });
+            });
+
+            categoryHeader.classList.add('hidden');
+            searchStatus.classList.remove('hidden');
+            searchStatusText.innerHTML = `Ditemukan <strong>${matches.length}</strong> dokumen untuk "<strong>${escapeHtml(searchQuery)}</strong>"`;
+
+            if (matches.length === 0) {
+                documentsGrid.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+            } else {
+                emptyState.classList.add('hidden');
+                documentsGrid.classList.remove('hidden');
+                documentsGrid.innerHTML = matches.map(m => createDocCard(m.doc, m.cat)).join('');
+            }
+            safeCreateIcons();
+        }
+
+        // Tab Switcher
+        function selectTab(tabId) {
+            activeTabId = tabId;
+            if (searchQuery !== '') {
+                searchQuery = '';
+                searchInput.value = '';
+            }
+            renderTabs();
+            renderContent();
+        }
+
+        function clearSearch() {
+            searchQuery = '';
+            searchInput.value = '';
+            renderTabs();
+            renderContent();
+        }
+
+        searchInput.addEventListener('input', (e) => {
+            searchQuery = e.target.value;
+            renderTabs();
+            renderContent();
+        });
+
+        // Helper: Buka modal indikator berdasarkan kode & kategori
+        function openDocModalByCode(code, catId) {
+            const cat = pkksData.find(c => c.id === catId);
+            if (!cat) return;
+            const doc = cat.documents.find(d => d.code === code);
+            if (!doc) return;
+            openDocModal(doc, catId);
+        }
+
+        // Open Detail Indikator Modal
+        function openDocModal(doc, catId) {
+            const cat = pkksData.find(c => c.id === catId) || pkksData[0];
+            const targetUrl = resolveDocUrl(doc.link, cat.folderLink);
+
+            document.getElementById('modalBadge').textContent = doc.code;
+            document.getElementById('modalTitle').textContent = doc.title;
+            document.getElementById('modalCategory').textContent = `Bidang ${cat.label}`;
+            document.getElementById('modalDesc').textContent = doc.summary;
+            
+            document.getElementById('modalChecklist').innerHTML = doc.checklist.map(item => `
+                <li class="flex items-center gap-2.5">
+                    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+                    <span>${item}</span>
+                </li>
+            `).join('');
+
+            const directBtn = document.getElementById('modalDirectDriveBtn');
+            directBtn.href = targetUrl;
+            directBtn.onclick = (e) => handleLinkClick(e, targetUrl, doc.title);
+
+            const modal = document.getElementById('docModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            safeCreateIcons();
+        }
+
+        function openProfileModal() {
+            const modal = document.getElementById('profileModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            safeCreateIcons();
+        }
+
+        function closeModal(modalId) {
+            const modal = document.getElementById(modalId);
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMessage').textContent = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3500);
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        window.addEventListener('click', (e) => {
+            if (e.target.id === 'docModal') closeModal('docModal');
+            if (e.target.id === 'profileModal') closeModal('profileModal');
+        });
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeModal('docModal');
+                closeModal('profileModal');
+            }
+        });
+
+        // ================= Opening Screen Countdown Logic (3..2..1) =================
+        let countdownVal = 3;
+        let countdownTimer = null;
+
+        function runOpeningCountdown() {
+            const numEl = document.getElementById('countdownNumber');
+            const statusEl = document.getElementById('countdownStatus');
+            const circleEl = document.getElementById('countdownCircle');
+            const circumference = 264; // Keliling r=42
+
+            const statusMessages = {
+                3: 'Menyiapkan Dokumen Bukti Fisik...',
+                2: 'Menghubungkan Database 10 Bidang PKKS...',
+                1: 'Memuat Portal PKKS 2026...',
+                0: 'Selamat Datang!'
+            };
+
+            // Failsafe darurat: Maksimal 3.8 detik opening screen PASTI hilang dan tidak akan pernah mandeg
+            setTimeout(dismissOpeningScreen, 3800);
+
+            countdownTimer = setInterval(() => {
+                countdownVal--;
+
+                try {
+                    if (circleEl) {
+                        const offset = circumference - ((3 - countdownVal) / 3) * circumference;
+                        circleEl.style.strokeDashoffset = Math.max(0, offset);
+                    }
+
+                    if (countdownVal > 0) {
+                        if (numEl) {
+                            numEl.textContent = countdownVal;
+                            numEl.classList.remove('animate-scale-pulse');
+                            void numEl.offsetWidth; // trigger reflow
+                            numEl.classList.add('animate-scale-pulse');
+                        }
+                        if (statusEl) {
+                            statusEl.textContent = statusMessages[countdownVal] || 'Memuat...';
+                        }
+                    } else {
+                        clearInterval(countdownTimer);
+                        countdownTimer = null;
+                        if (numEl) {
+                            numEl.innerHTML = '<i data-lucide="check" class="w-8 h-8 sm:w-10 sm:h-10 text-emerald-400"></i>';
+                            safeCreateIcons();
+                        }
+                        if (statusEl) {
+                            statusEl.textContent = 'Selamat Datang di Portal PKKS 2026!';
+                        }
+                        setTimeout(dismissOpeningScreen, 350);
+                    }
+                } catch (err) {
+                    console.error('Countdown loop error:', err);
+                    dismissOpeningScreen();
+                }
+            }, 1000);
+        }
+
+        function dismissOpeningScreen() {
+            if (countdownTimer) {
+                clearInterval(countdownTimer);
+                countdownTimer = null;
+            }
+            const screen = document.getElementById('openingScreen');
+            if (screen) {
+                screen.classList.add('opacity-0', 'pointer-events-none', 'scale-105');
+                screen.style.pointerEvents = 'none';
+                setTimeout(() => {
+                    screen.classList.add('hidden');
+                    screen.style.display = 'none';
+                }, 500);
+            }
+        }
+
+        // Bulletproof Initialization: Berjalan mulus baik saat dibuka lokal maupun setelah diunggah ke server/GitHub
+        function initApp() {
+            try {
+                renderTabs();
+            } catch (e) {
+                console.error('Error rendering tabs:', e);
+            }
+            try {
+                renderContent();
+            } catch (e) {
+                console.error('Error rendering content:', e);
+            }
+            try {
+                runOpeningCountdown();
+            } catch (e) {
+                console.error('Error starting countdown:', e);
+                dismissOpeningScreen();
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
+    </script>
+</body>
+</html>
